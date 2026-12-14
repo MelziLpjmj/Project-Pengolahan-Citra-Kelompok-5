@@ -2,6 +2,7 @@
 import streamlit as st
 import cv2
 import numpy as np
+import pandas as pd
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
 from PIL import Image
@@ -176,6 +177,22 @@ div.stButton > button:hover {
     color: #8292a5;
     font-size: 12px;
     padding: 18px 0 5px 0;
+}
+
+
+/* SIDEBAR LEBIH RAPAT */
+section[data-testid="stSidebar"] > div {
+    padding-top: 0.8rem;
+}
+section[data-testid="stSidebar"] .block-container {
+    padding-top: 0.7rem;
+    padding-bottom: 0.8rem;
+}
+section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+    gap: 0.55rem;
+}
+section[data-testid="stSidebar"] hr {
+    margin: 0.45rem 0;
 }
 
 </style>
@@ -1166,89 +1183,84 @@ elif pilihan_menu == "Hasil Analisis":
             green = float(mean_rgb[1])
             blue = float(mean_rgb[2])
 
-            col1, col2, col3 = st.columns(3)
+            # Menyusun hasil analisis dalam tabel statis.
+            # Nilai RGB objek berasal dari piksel yang dipilih oleh mask.
+            # All RGB berasal dari seluruh piksel citra asli.
+            hasil_analisis = pd.DataFrame([
+                {
+                    "Parameter": "Nama File",
+                    "Hasil": uploaded_file.name
+                },
+                {
+                    "Parameter": "Kondisi Pencahayaan",
+                    "Hasil": kondisi_cahaya
+                },
+                {
+                    "Parameter": "Nilai Gamma",
+                    "Hasil": f"{nilai_gamma:.2f}"
+                },
+                {
+                    "Parameter": "Threshold Otsu",
+                    "Hasil": f"{threshold:.0f}"
+                },
+                {
+                    "Parameter": "Kualitas Mask",
+                    "Hasil": kualitas_mask
+                },
+                {
+                    "Parameter": "Jumlah Piksel Objek",
+                    "Hasil": f"{jumlah_pixel_objek:,}"
+                },
+                {
+                    "Parameter": "Persentase Area Objek",
+                    "Hasil": f"{object_percentage:.2f}%"
+                },
+                {
+                    "Parameter": "Rata-rata Red (R)",
+                    "Hasil": f"{red:.2f}"
+                },
+                {
+                    "Parameter": "Rata-rata Green (G)",
+                    "Hasil": f"{green:.2f}"
+                },
+                {
+                    "Parameter": "Rata-rata Blue (B)",
+                    "Hasil": f"{blue:.2f}"
+                },
+                {
+                    "Parameter": "All RGB",
+                    "Hasil": (
+                        f"R: {float(mean_rgb_all[0]):.2f}, "
+                        f"G: {float(mean_rgb_all[1]):.2f}, "
+                        f"B: {float(mean_rgb_all[2]):.2f}"
+                    )
+                },
+                {
+                    "Parameter": "Background Produk",
+                    "Hasil": background_choice
+                }
+            ])
 
-            with col1:
+            # Tabel statis sesuai format Parameter dan Hasil.
+            st.table(hasil_analisis)
 
-                st.metric(
-                    "Threshold Otsu",
-                    f"{threshold:.0f}"
-                )
+            # Unduh tabel hasil analisis dalam format CSV untuk Excel.
+            csv_hasil = hasil_analisis.to_csv(
+                index=False,
+                sep=",",
+                encoding="utf-8-sig"
+            )
 
-            with col2:
-
-                st.metric(
-                    "Jumlah Piksel Terpilih",
-                    f"{jumlah_pixel_objek:,}"
-                )
-
-            with col3:
-
-                st.metric(
-                    "Area Terpilih",
-                    f"{object_percentage:.2f}%"
-                )
-
-            st.divider()
-
-            st.markdown("#### Hasil Fitur Warna")
-
-            col1, col2, col3 = st.columns(3)
-
-            with col1:
-
-                st.metric(
-                    "Red (R)",
-                    f"{red:.2f}"
-                )
-
-            with col2:
-
-                st.metric(
-                    "Green (G)",
-                    f"{green:.2f}"
-                )
-
-            with col3:
-
-                st.metric(
-                    "Blue (B)",
-                    f"{blue:.2f}"
-                )
-
-            st.divider()
-
-            st.markdown("#### Kondisi Pencahayaan")
-            st.write(f"Mode pencahayaan: **{kondisi_cahaya}**")
-            st.write(keterangan_cahaya)
-            st.caption(
-                f"Nilai gamma yang digunakan: {nilai_gamma:.2f}. "
-                "Nilai RGB All dan ekstraksi warna objek tetap dihitung "
-                "dari citra asli."
+            st.download_button(
+                label="Download Hasil Analisis (CSV)",
+                data=csv_hasil,
+                file_name="hasil_analisis_citra.csv",
+                mime="text/csv",
+                use_container_width=True
             )
 
             st.divider()
 
-            st.markdown("#### Kualitas Mask")
-            st.metric("Indikator Kualitas Mask", kualitas_mask)
-            st.write(keterangan_kualitas_mask)
-            st.caption(
-                "Catatan: indikator ini merupakan pemeriksaan awal berdasarkan "
-                "persentase area mask, bukan penilaian kualitas segmentasi secara mutlak."
-            )
-
-            st.divider()
-            st.markdown("#### Rata-rata RGB Seluruh Citra (All RGB)")
-            st.caption("Rata-rata warna dihitung dari semua piksel pada citra asli.")
-            all_r, all_g, all_b = st.columns(3)
-            with all_r:
-                st.metric("All Red (R)", f"{float(mean_rgb_all[0]):.2f}")
-            with all_g:
-                st.metric("All Green (G)", f"{float(mean_rgb_all[1]):.2f}")
-            with all_b:
-                st.metric("All Blue (B)", f"{float(mean_rgb_all[2]):.2f}")
-
-            st.divider()
             st.markdown("#### Foto Produk dengan Background Pilihan")
             st.caption(
                 f"Background saat ini: {background_choice} "
@@ -1279,7 +1291,6 @@ elif pilihan_menu == "Hasil Analisis":
             col1, col2 = st.columns(2)
 
             with col1:
-
                 st.image(
                     image_rgb,
                     caption="Citra Asli",
@@ -1287,7 +1298,6 @@ elif pilihan_menu == "Hasil Analisis":
                 )
 
             with col2:
-
                 st.image(
                     segmented,
                     caption="Hasil Segmentasi",
@@ -1295,14 +1305,12 @@ elif pilihan_menu == "Hasil Analisis":
                 )
 
         else:
-
             st.warning(
                 "Belum ada piksel objek yang dapat dianalisis. "
                 "Silakan periksa pengaturan area objek."
             )
 
     else:
-
         st.warning("Upload gambar terlebih dahulu.")
 
 
