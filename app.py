@@ -263,6 +263,38 @@ with st.sidebar:
         "area yang akan dianalisis."
     )
 
+    st.divider()
+
+    st.markdown("### Pengaturan Background Foto Produk")
+
+    background_choice = st.radio(
+        "Pilih warna background:",
+        ["Putih", "Hitam", "Warna pilihan"],
+        horizontal=True,
+        key="background_produk"
+    )
+
+    warna_custom_hex = st.color_picker(
+        "Pilih warna background",
+        value="#DCEBFA",
+        key="warna_background_custom",
+        disabled=(background_choice != "Warna pilihan")
+    )
+
+    st.divider()
+
+    st.markdown("### Pengaturan Kondisi Pencahayaan")
+    kondisi_cahaya = st.radio(
+        "Bagaimana kondisi cahaya pada gambar?",
+        ["Normal", "Terlalu terang", "Terlalu gelap"],
+        help=(
+            "Pilih Terlalu terang jika foto tampak overexposed, "
+            "atau Terlalu gelap jika objek kurang terlihat. "
+            "Koreksi diterapkan untuk membantu proses grayscale dan Otsu."
+        ),
+        key="kondisi_cahaya"
+    )
+
 
 # =========================================================
 # 7. MEMPROSES GAMBAR
@@ -277,8 +309,16 @@ object_mask = None
 segmented = None
 object_pixels = None
 mean_rgb = None
+mean_rgb_all = None
 object_percentage = 0
 jumlah_pixel_objek = 0
+kualitas_mask = "Belum dinilai"
+keterangan_kualitas_mask = "Upload gambar untuk menilai mask."
+foto_produk_background = None
+image_rgb_koreksi = None
+nilai_gamma = 1.0
+keterangan_cahaya = "Pencahayaan asli digunakan tanpa koreksi."
+warna_background = (255, 255, 255)
 
 if uploaded_file is not None:
 
@@ -290,8 +330,41 @@ if uploaded_file is not None:
 
         image_rgb = np.array(image)
 
+        # RATA-RATA RGB SELURUH CITRA (ALL RGB)
+        mean_rgb_all = np.mean(
+            image_rgb.reshape(-1, 3),
+            axis=0
+        )
+
+        # KOREKSI KONDISI PENCAHAYAAN DENGAN GAMMA CORRECTION
+        # Koreksi hanya digunakan untuk preprocessing dan segmentasi.
+        if kondisi_cahaya == "Terlalu gelap":
+            nilai_gamma = 0.65
+            keterangan_cahaya = (
+                "Gambar diterangkan menggunakan gamma correction (0,65) "
+                "agar detail pada area gelap lebih mudah diproses."
+            )
+        elif kondisi_cahaya == "Terlalu terang":
+            nilai_gamma = 1.35
+            keterangan_cahaya = (
+                "Gambar digelapkan menggunakan gamma correction (1,35) "
+                "untuk membantu mengurangi dominasi area yang terlalu terang."
+            )
+        else:
+            nilai_gamma = 1.0
+            keterangan_cahaya = "Pencahayaan asli digunakan tanpa koreksi gamma."
+
+        if nilai_gamma != 1.0:
+            lookup_table = np.array([
+                ((i / 255.0) ** nilai_gamma) * 255
+                for i in range(256)
+            ]).astype("uint8")
+            image_rgb_koreksi = cv2.LUT(image_rgb, lookup_table)
+        else:
+            image_rgb_koreksi = image_rgb.copy()
+
         image_bgr = cv2.cvtColor(
-            image_rgb,
+            image_rgb_koreksi,
             cv2.COLOR_RGB2BGR
         )
 
@@ -350,6 +423,48 @@ if uploaded_file is not None:
             object_percentage = (
                 jumlah_pixel_objek / object_mask.size
             ) * 100
+
+        # INDIKATOR AWAL KUALITAS MASK
+        # Penilaian ini berdasarkan proporsi area objek,
+        # sehingga hasil tetap perlu diperiksa secara visual.
+        if object_percentage >= 5 and object_percentage <= 95:
+            kualitas_mask = "Baik"
+            keterangan_kualitas_mask = (
+                "Proporsi area objek berada pada rentang 5%–95%. "
+                "Tetap periksa apakah seluruh objek sudah terseleksi."
+            )
+        elif object_percentage >= 1 and object_percentage <= 99:
+            kualitas_mask = "Perlu diperiksa"
+            keterangan_kualitas_mask = (
+                "Area objek terlalu kecil atau terlalu besar. "
+                "Periksa pilihan Area terang/Area gelap dan hasil mask."
+            )
+        else:
+            kualitas_mask = "Kurang baik"
+            keterangan_kualitas_mask = (
+                "Mask hampir kosong atau hampir memenuhi seluruh gambar. "
+                "Coba ubah pilihan Area terang/Area gelap."
+            )
+
+        # MENGGANTI LATAR BELAKANG FOTO PRODUK
+        if background_choice == "Putih":
+            warna_background = (255, 255, 255)
+        elif background_choice == "Hitam":
+            warna_background = (0, 0, 0)
+        else:
+            # color_picker menghasilkan HEX RGB, konversi ke tuple RGB.
+            warna_background = tuple(
+                int(warna_custom_hex.lstrip("#")[i:i + 2], 16)
+                for i in (0, 2, 4)
+            )
+
+        foto_produk_background = np.full_like(
+            image_rgb,
+            warna_background,
+            dtype=np.uint8
+        )
+
+        foto_produk_background[object_mask > 0] = image_rgb[object_mask > 0]
 
     except Exception as e:
 
@@ -634,6 +749,24 @@ elif pilihan_menu == "Preprocessing":
             "noise sebelum proses segmentasi."
         )
 
+        st.divider()
+        st.markdown("#### Penyesuaian Pencahayaan")
+        st.write(f"Kondisi cahaya yang dipilih: **{kondisi_cahaya}**")
+        st.write(keterangan_cahaya)
+        st.caption(
+            "Citra asli tetap dipertahankan. Koreksi pencahayaan hanya "
+            "digunakan pada tahap preprocessing dan segmentasi."
+        )
+        col_asli, col_koreksi = st.columns(2)
+        with col_asli:
+            st.image(image_rgb, caption="Citra Asli", use_container_width=True)
+        with col_koreksi:
+            st.image(
+                image_rgb_koreksi,
+                caption="Citra Setelah Koreksi Pencahayaan",
+                use_container_width=True
+            )
+
     else:
 
         st.warning("Upload gambar terlebih dahulu.")
@@ -853,6 +986,8 @@ elif pilihan_menu == "Segmentasi Otsu":
             "Nilai Threshold Otsu",
             f"{threshold:.0f}"
         )
+        st.write(f"Kondisi pencahayaan: **{kondisi_cahaya}**")
+        st.caption(keterangan_cahaya)
 
         col1, col2 = st.columns(2)
 
@@ -884,6 +1019,15 @@ elif pilihan_menu == "Segmentasi Otsu":
 
         st.write(
             f"Persentase area terpilih: {object_percentage:.2f}%"
+        )
+
+        st.divider()
+        st.markdown("#### Kualitas Mask")
+        st.metric("Indikator Kualitas Mask", kualitas_mask)
+        st.write(keterangan_kualitas_mask)
+        st.caption(
+            "Indikator awal berdasarkan persentase area objek. "
+            "Pastikan mask juga diperiksa secara visual."
         )
 
     else:
@@ -974,6 +1118,21 @@ elif pilihan_menu == "Ekstraksi RGB":
                 f"{jumlah_pixel_objek:,}"
             )
 
+            st.divider()
+            st.markdown("#### Rata-rata RGB Seluruh Citra (All RGB)")
+            st.caption(
+                "Nilai berikut dihitung dari seluruh piksel gambar, "
+                "bukan hanya piksel objek pada mask."
+            )
+
+            all_r, all_g, all_b = st.columns(3)
+            with all_r:
+                st.metric("All Red (R)", f"{float(mean_rgb_all[0]):.2f}")
+            with all_g:
+                st.metric("All Green (G)", f"{float(mean_rgb_all[1]):.2f}")
+            with all_b:
+                st.metric("All Blue (B)", f"{float(mean_rgb_all[2]):.2f}")
+
         else:
 
             st.warning(
@@ -1056,6 +1215,62 @@ elif pilihan_menu == "Hasil Analisis":
                     "Blue (B)",
                     f"{blue:.2f}"
                 )
+
+            st.divider()
+
+            st.markdown("#### Kondisi Pencahayaan")
+            st.write(f"Mode pencahayaan: **{kondisi_cahaya}**")
+            st.write(keterangan_cahaya)
+            st.caption(
+                f"Nilai gamma yang digunakan: {nilai_gamma:.2f}. "
+                "Nilai RGB All dan ekstraksi warna objek tetap dihitung "
+                "dari citra asli."
+            )
+
+            st.divider()
+
+            st.markdown("#### Kualitas Mask")
+            st.metric("Indikator Kualitas Mask", kualitas_mask)
+            st.write(keterangan_kualitas_mask)
+            st.caption(
+                "Catatan: indikator ini merupakan pemeriksaan awal berdasarkan "
+                "persentase area mask, bukan penilaian kualitas segmentasi secara mutlak."
+            )
+
+            st.divider()
+            st.markdown("#### Rata-rata RGB Seluruh Citra (All RGB)")
+            st.caption("Rata-rata warna dihitung dari semua piksel pada citra asli.")
+            all_r, all_g, all_b = st.columns(3)
+            with all_r:
+                st.metric("All Red (R)", f"{float(mean_rgb_all[0]):.2f}")
+            with all_g:
+                st.metric("All Green (G)", f"{float(mean_rgb_all[1]):.2f}")
+            with all_b:
+                st.metric("All Blue (B)", f"{float(mean_rgb_all[2]):.2f}")
+
+            st.divider()
+            st.markdown("#### Foto Produk dengan Background Pilihan")
+            st.caption(
+                f"Background saat ini: {background_choice} "
+                f"({warna_custom_hex if background_choice == 'Warna pilihan' else warna_background}). "
+                "Ubah warna melalui sidebar."
+            )
+            st.image(
+                foto_produk_background,
+                caption=f"Foto produk dengan background {background_choice.lower()}",
+                use_container_width=True
+            )
+
+            foto_pil = Image.fromarray(foto_produk_background)
+            buffer_foto = BytesIO()
+            foto_pil.save(buffer_foto, format="PNG")
+            st.download_button(
+                "Download Foto Produk (PNG)",
+                data=buffer_foto.getvalue(),
+                file_name=f"foto_produk_background_{background_choice.lower().replace(' ', '_')}.png",
+                mime="image/png",
+                use_container_width=True
+            )
 
             st.divider()
 
